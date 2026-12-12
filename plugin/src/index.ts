@@ -90,10 +90,13 @@ function setGradleProperties(buildGradle: string, props: Props): string {
     // --- RN-MLKIT-OCR CONFIG END ---
 `;
 
-  // Clean up any legacy or erroneous buildscript { ext { ... } } wrapper
+  // Remove the standalone `buildscript { ext { ... } }` wrapper that older
+  // plugin versions appended. Only match a wrapper whose ext block contains
+  // nothing but our marked config, so a project's own buildscript block
+  // (repositories, dependencies, other ext values) is never touched.
   buildGradle = buildGradle.replace(
-    /buildscript\s*\{\s*ext\s*\{[\s\S]*?ocrModels[\s\S]*?ocrUseBundled[\s\S]*?\}\s*\}/g,
-    ''
+    /\n*buildscript\s*\{\s*ext\s*\{\s*\/\/ --- RN-MLKIT-OCR CONFIG START ---[\s\S]*?\/\/ --- RN-MLKIT-OCR CONFIG END ---\s*\}\s*\}\n?/g,
+    '\n'
   );
 
   if (buildGradle.includes('ocrModels =')) {
