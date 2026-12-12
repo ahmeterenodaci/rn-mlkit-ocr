@@ -20,7 +20,7 @@ A powerful React Native OCR (Optical Character Recognition) module powered by Go
 
 ## Requirements
 
-- iOS 15.5+ (Note: ML Kit iOS APIs run only on 64-bit devices.)
+- iOS 15.5+ on a physical device (ML Kit does not support the iOS simulator)
 - Android API 23+
 
 ## Installation
@@ -305,37 +305,18 @@ Then run:
 cd ios && pod install
 ```
 
-### iOS: Architecture Mismatch Error
+### iOS: Simulator
 
-If you encounter this error when building for iOS simulator:
+ML Kit does not ship arm64 simulator binaries, so the iOS simulator is not supported. Use a physical device to run and test OCR on iOS.
+
+The ML Kit pods already exclude arm64 for simulator builds (`EXCLUDED_ARCHS[sdk=iphonesimulator*] = arm64`), so you don't need to add this to your Podfile. Because of this, a simulator build on Apple Silicon is x86_64 only, and recent iOS simulator runtimes run arm64 apps only, so the app can't be launched there.
+
+If you still see this error, check whether something in your project overrides `EXCLUDED_ARCHS` for the simulator (for example a `post_install` hook in your Podfile). Remove the override and run `pod install` again:
 
 ```
 building for 'iOS-simulator', but linking in object file
 (.../Pods/MLImage/Frameworks/MLImage.framework/MLImage[arm64][2](...))
 built for 'iOS'
-```
-
-**Cause:** This occurs when the ML Kit framework includes arm64 architecture for device but you're building for the simulator.
-
-**Solution:**
-
-Add the following to your `ios/Podfile` inside the `post_install` hook:
-
-```ruby
-post_install do |installer|
-  # ... other configurations
-  installer.pods_project.targets.each do |target|
-    target.build_configurations.each do |config|
-      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = "arm64"
-    end
-  end
-end
-```
-
-Then run:
-
-```bash
-cd ios && pod install
 ```
 
 ## Contributing
