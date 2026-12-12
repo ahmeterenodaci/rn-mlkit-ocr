@@ -177,6 +177,13 @@ Performs OCR on the specified image.
 
 **Returns:** Promise resolving to `OcrResult`
 
+**Errors:** the promise rejects with an `Error` whose `code` is one of:
+
+- `ERR_INVALID_DETECTOR`: `detectorType` is not one of the values above.
+- `ERR_MODEL_NOT_AVAILABLE`: the model for `detectorType` was not included in `ocrModels`.
+- `ERR_IMAGE`: the image could not be loaded. On Android, the message includes the reason.
+- `ERR_OCR`: text recognition failed.
+
 ### `getAvailableLanguages(): Promise<DetectorType[]>`
 
 Returns the list of language models available in the app based on your configuration.
