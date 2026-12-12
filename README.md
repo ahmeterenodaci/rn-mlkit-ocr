@@ -21,7 +21,7 @@ A powerful React Native OCR (Optical Character Recognition) module powered by Go
 ## Requirements
 
 - iOS 15.5+ on a physical device (ML Kit does not support the iOS simulator)
-- Android API 23+
+- Android API 24+
 
 ## Installation
 
@@ -51,7 +51,7 @@ By default, all language models are included. To optimize your app size, you can
 
 #### For Expo Projects
 
-Add the plugin to your `app.json` or `app.config.js`:
+This library contains native code, so it doesn't work in Expo Go. Use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) and add the plugin to your `app.json` or `app.config.js`:
 
 ```json
 {
@@ -148,10 +148,10 @@ try {
 import MlkitOcr from 'rn-mlkit-ocr';
 
 // Recognize Chinese text
-const result = await MlkitOcr.recognizeText(imageUri, 'chinese');
+const chineseResult = await MlkitOcr.recognizeText(imageUri, 'chinese');
 
 // Recognize Japanese text
-const result = await MlkitOcr.recognizeText(imageUri, 'japanese');
+const japaneseResult = await MlkitOcr.recognizeText(imageUri, 'japanese');
 ```
 
 ### Getting Available Languages
@@ -161,7 +161,7 @@ import MlkitOcr from 'rn-mlkit-ocr';
 
 const languages = await MlkitOcr.getAvailableLanguages();
 console.log('Available languages:', languages);
-// Output: ['latin', 'chinese', 'devanagari', 'japanese', 'korean']
+// e.g. ['latin', 'chinese', 'devanagari', 'japanese', 'korean'], depending on ocrModels
 ```
 
 ## API Reference
@@ -172,7 +172,7 @@ Performs OCR on the specified image.
 
 **Parameters:**
 
-- `imageUri`: Path to the image (file path, content URI, or HTTP/HTTPS URL)
+- `imageUri`: Path to the image: a file path or `file://` URI, an HTTP/HTTPS URL, or a `content://` URI (Android only)
 - `detectorType`: Optional language detector type (`'latin'`, `'chinese'`, `'devanagari'`, `'japanese'`, `'korean'`). Defaults to `'latin'`
 
 **Returns:** Promise resolving to `OcrResult`
@@ -237,9 +237,9 @@ Check out the example app in the `example/` directory for a complete working imp
 cd example
 yarn install
 
-# For iOS
+# For iOS (on a physical device, see "iOS: Simulator" below)
 cd ios && pod install && cd ..
-yarn ios
+yarn ios --device
 
 # For Android
 yarn android
