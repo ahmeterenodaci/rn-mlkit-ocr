@@ -119,7 +119,7 @@ dependencies {
   if (ocrUseBundled) {
     implementation 'com.google.mlkit:text-recognition:16.0.1'
   } else {
-    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.2'
   }
 
   // Other scripts
@@ -128,7 +128,7 @@ dependencies {
       if (ocrUseBundled) {
         implementation "com.google.mlkit:text-recognition-${model}:16.0.1"
       } else {
-        implementation "com.google.android.gms:play-services-mlkit-text-recognition-${model}:16.0.1"
+        implementation "com.google.android.gms:play-services-mlkit-text-recognition-${model}:16.0.2"
       }
     }
   }
