@@ -1,8 +1,8 @@
 package com.rnmlkitocr
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import com.facebook.react.bridge.*
 import com.google.mlkit.vision.common.InputImage
@@ -10,8 +10,9 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.InputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -23,6 +24,11 @@ class RnMlkitOcrModule(reactContext: ReactApplicationContext) :
 
   override fun getName(): String {
     return NAME
+  }
+
+  override fun invalidate() {
+    executor.shutdown()
+    super.invalidate()
   }
 
   @ReactMethod
@@ -51,26 +57,32 @@ class RnMlkitOcrModule(reactContext: ReactApplicationContext) :
   
   private fun processOCR(imageUri: String, detectorType: String, promise: Promise) {
     executor.execute {
+      val image = try {
+        loadImage(reactApplicationContext, imageUri)
+      } catch (e: Exception) {
+        promise.reject("ERR_IMAGE", "Failed to load image $imageUri: ${e.message ?: e.javaClass.simpleName}", e)
+        return@execute
+      }
+
+      val recognizer = try {
+        createTextRecognizer(detectorType)
+      } catch (e: Exception) {
+        promise.reject("ERR_OCR", e.message ?: "OCR failed", e)
+        return@execute
+      }
+
       try {
-        val context = reactApplicationContext
-        val image = loadImage(context, imageUri)
-        
-        if (image == null) {
-          promise.reject("ERR_IMAGE", "Failed to load image")
-          return@execute
-        }
-
-        val recognizer = createTextRecognizer(detectorType)
-
         recognizer.process(image)
           .addOnSuccessListener { text ->
-            val result = convertTextToWritableMap(text)
-            promise.resolve(result)
+            promise.resolve(convertTextToWritableMap(text))
           }
           .addOnFailureListener { e ->
             promise.reject("ERR_OCR", e.message ?: "OCR failed", e)
           }
+          // A recognizer holds native resources, so release it after each call.
+          .addOnCompleteListener { recognizer.close() }
       } catch (e: Exception) {
+        recognizer.close()
         promise.reject("ERR_OCR", e.message ?: "OCR failed", e)
       }
     }
@@ -127,50 +139,59 @@ class RnMlkitOcrModule(reactContext: ReactApplicationContext) :
     }
   }
   
-  private fun loadImage(context: Context, uri: String): InputImage? {
-    return try {
-      if (uri.startsWith("http://") || uri.startsWith("https://")) {
-        val bitmap = downloadBitmap(uri)
-        if (bitmap != null) return InputImage.fromBitmap(bitmap, 0)
-        return null
+  /**
+   * Loads the image and applies its EXIF orientation, so that the returned
+   * frames match the image as it is displayed. Throws with the reason when the
+   * image cannot be loaded.
+   */
+  private fun loadImage(context: Context, uri: String): InputImage {
+    if (uri.startsWith("http://") || uri.startsWith("https://")) {
+      val bytes = downloadBytes(uri)
+      val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        ?: throw IOException("Unsupported or corrupt image data")
+      return InputImage.fromBitmap(bitmap, exifRotationDegrees(bytes))
+    }
+
+    // A plain path, or a file:// URI whose path may be percent-encoded.
+    val parsed = if (uri.startsWith("/")) Uri.fromFile(File(uri)) else Uri.parse(uri)
+    if (parsed.scheme == "file") {
+      val path = parsed.path ?: throw IOException("Invalid file URI")
+      if (!File(path).exists()) throw IOException("File not found: $path")
+    }
+    // Handles file:// and content:// URIs and applies the EXIF orientation.
+    return InputImage.fromFilePath(context, parsed)
+  }
+
+  private fun downloadBytes(urlString: String): ByteArray {
+    val connection = URL(urlString).openConnection() as HttpURLConnection
+    try {
+      connection.connectTimeout = 15000
+      connection.readTimeout = 15000
+      connection.requestMethod = "GET"
+      connection.doInput = true
+      connection.connect()
+      if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+        throw IOException("HTTP ${connection.responseCode}")
       }
-      val cleanUri = uri.replace("file://", "")
-      val file = File(cleanUri)
-      if (file.exists()) {
-        val bitmap = BitmapFactory.decodeFile(cleanUri)
-        if (bitmap != null) return InputImage.fromBitmap(bitmap, 0)
-      }
-      val contentUri = Uri.parse(uri)
-      InputImage.fromFilePath(context, contentUri)
-    } catch (e: Exception) {
-      e.printStackTrace()
-      null
+      return connection.inputStream.use { it.readBytes() }
+    } finally {
+      connection.disconnect()
     }
   }
 
-  private fun downloadBitmap(urlString: String): Bitmap? {
-     var connection: HttpURLConnection? = null
-     var inputStream: InputStream? = null
-     return try {
-       val url = URL(urlString)
-       connection = url.openConnection() as HttpURLConnection
-       connection.connectTimeout = 15000
-       connection.readTimeout = 15000
-       connection.requestMethod = "GET"
-       connection.doInput = true
-       connection.connect()
-       if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-         inputStream = connection.inputStream
-         BitmapFactory.decodeStream(inputStream)
-       } else {
-         null
-       }
-     } catch (e: Exception) {
-       null
-     } finally {
-       inputStream?.close()
-       connection?.disconnect()
-     }
+  private fun exifRotationDegrees(bytes: ByteArray): Int {
+    val orientation = try {
+      ExifInterface(ByteArrayInputStream(bytes))
+        .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } catch (e: IOException) {
+      ExifInterface.ORIENTATION_NORMAL
+    }
+    return when (orientation) {
+      ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_TRANSPOSE -> 90
+      ExifInterface.ORIENTATION_ROTATE_180, ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180
+      ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSVERSE -> 270
+      else -> 0
+    }
   }
 
   private fun convertTextToWritableMap(text: Text): WritableMap {
