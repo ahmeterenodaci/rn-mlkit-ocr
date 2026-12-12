@@ -73,17 +73,24 @@ Add the plugin to your `app.json` or `app.config.js`:
 
 ##### Android
 
-Add the following to your `android/build.gradle` file inside the `buildscript { ext { ... } }` block:
+Add the following to your `android/gradle.properties` file:
 
-```gradle
-buildscript {
-    ext {
-        // ... other configurations
-        ocrModels = ["latin", "chinese", "devanagari", "japanese", "korean"]
-        ocrUseBundled = true
-    }
-}
+```properties
+RnMlkitOcr_ocrModels=latin,chinese,devanagari,japanese,korean
+RnMlkitOcr_ocrUseBundled=true
 ```
+
+Setting `ocrModels` and `ocrUseBundled` in the `ext { ... }` block of `android/build.gradle` is still supported and takes precedence over `gradle.properties`.
+
+If you use unbundled models (`ocrUseBundled = false`), you can let Google Play services download them when the app is installed instead of on first use. Add this to the `<application>` element of `android/app/src/main/AndroidManifest.xml`, listing the models you selected (`ocr` is Latin; the others are `ocr_chinese`, `ocr_devanagari`, `ocr_japanese`, `ocr_korean`):
+
+```xml
+<meta-data
+  android:name="com.google.mlkit.vision.DEPENDENCIES"
+  android:value="ocr,ocr_chinese" />
+```
+
+The Expo plugin adds this automatically.
 
 ##### iOS
 
@@ -100,9 +107,11 @@ $ReactNativeOcrSubspecs = ['latin', 'chinese', 'devanagari', 'japanese', 'korean
 - **`ocrModels`**: Array of language models to include
   - Available options: `'latin'`, `'chinese'`, `'devanagari'`, `'japanese'`, `'korean'`, or `'all'`
   - Default: `['all']`
+  - `'latin'` is always included, because the native module depends on it.
+  - Unknown values fail the build with an error.
 - **`ocrUseBundled`** (Android only): Whether to use bundled models
   - `true`: Models are bundled with the app (larger app size, works offline immediately)
-  - `false`: Models are downloaded on first use (smaller app size, requires internet on first use)
+  - `false`: Models are downloaded by Google Play services (smaller app size, requires internet before first use)
   - Default: `false`
 
 ## Usage
