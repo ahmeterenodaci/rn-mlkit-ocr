@@ -24,27 +24,39 @@ apply plugin: "com.facebook.react"
 def getExtOrIntegerDefault(name) {
   return rootProject.ext.has(name) ? rootProject.ext.get(name) : (project.properties["RnMlkitOcr_" + name]).toInteger()
 }
-def safeGetExt(name, fallback) {
+// Reads an OCR option from the root project's ext block or, failing that,
+// from gradle.properties as RnMlkitOcr_<name>.
+def getOcrOption(name, fallback) {
   if (rootProject.ext.has(name)) {
     return rootProject.ext.get(name)
   }
   def propKey = "RnMlkitOcr_" + name
-  if (project.hasProperty(propKey)) {
-    def propVal = project.property(propKey)
-    if (fallback instanceof Boolean || name == 'ocrUseBundled') {
-      return propVal.toString().toBoolean()
-    }
-    if (fallback instanceof List || name == 'ocrModels') {
-      try {
-        return new groovy.json.JsonSlurper().parseText(propVal.toString())
-      } catch (Exception ignored) {
-        return propVal.toString().replace('[', '').replace(']', '').replace('"', '').replace("'", "").split(',').collect { it.trim() }
-      }
-    }
-    return propVal
-  }
-  return fallback
+  return project.hasProperty(propKey) ? project.property(propKey) : fallback
 }
+
+def allOcrModels = ['latin', 'chinese', 'devanagari', 'japanese', 'korean']
+
+// Accepts a list (ext) or a string such as `latin,chinese` or
+// `["latin", "chinese"]` (gradle.properties).
+def ocrModelsOption = getOcrOption('ocrModels', ['all'])
+def ocrModels = (ocrModelsOption instanceof List
+    ? ocrModelsOption
+    : ocrModelsOption.toString().replaceAll(/[\[\]"']/, '').split(',').toList())
+  .collect { it.toString().trim().toLowerCase() }
+  .findAll { it }
+if (ocrModels.contains('all')) {
+  ocrModels = allOcrModels
+}
+// The native module imports the Latin recognizer directly, so it is always
+// included.
+if (!ocrModels.contains('latin')) {
+  ocrModels = ['latin'] + ocrModels
+}
+def unknownOcrModels = ocrModels - allOcrModels
+if (unknownOcrModels) {
+  throw new GradleException("rn-mlkit-ocr: unknown ocrModels value(s) ${unknownOcrModels}. Supported values: ${allOcrModels}, all.")
+}
+def ocrUseBundled = getOcrOption('ocrUseBundled', false).toString().toBoolean()
 
 android {
   namespace "com.rnmlkitocr"
@@ -52,16 +64,15 @@ android {
   compileSdkVersion getExtOrIntegerDefault("compileSdkVersion")
 
   defaultConfig {
+    consumerProguardFiles "consumer-rules.pro"
     minSdkVersion getExtOrIntegerDefault("minSdkVersion")
     targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
 
-    def ocrModels = safeGetExt('ocrModels', ['all'])
-    def hasAllModels = ocrModels.contains('all')
-    buildConfigField "boolean", "HAS_LATIN", "${hasAllModels || ocrModels.contains('latin')}"
-    buildConfigField "boolean", "HAS_CHINESE", "${hasAllModels || ocrModels.contains('chinese')}"
-    buildConfigField "boolean", "HAS_DEVANAGARI", "${hasAllModels || ocrModels.contains('devanagari')}"
-    buildConfigField "boolean", "HAS_JAPANESE", "${hasAllModels || ocrModels.contains('japanese')}"
-    buildConfigField "boolean", "HAS_KOREAN", "${hasAllModels || ocrModels.contains('korean')}"
+    buildConfigField "boolean", "HAS_LATIN", "true"
+    buildConfigField "boolean", "HAS_CHINESE", "${ocrModels.contains('chinese')}"
+    buildConfigField "boolean", "HAS_DEVANAGARI", "${ocrModels.contains('devanagari')}"
+    buildConfigField "boolean", "HAS_JAPANESE", "${ocrModels.contains('japanese')}"
+    buildConfigField "boolean", "HAS_KOREAN", "${ocrModels.contains('korean')}"
   }
 
   buildFeatures {
@@ -104,52 +115,21 @@ dependencies {
   implementation "com.facebook.react:react-android"
   implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
-  def ocrModels = safeGetExt('ocrModels', ['all'])
-  def hasAllModels = ocrModels.contains('all')
-  def isBundled = safeGetExt('ocrUseBundled', false)
-
-  // Latin
-  if (hasAllModels || ocrModels.contains('latin')) {
-    if (isBundled) {
-      implementation 'com.google.mlkit:text-recognition:16.0.1'
-    } else {
-      implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
-    }
+  // Latin (always included)
+  if (ocrUseBundled) {
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+  } else {
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
   }
 
-  // Chinese
-  if (hasAllModels || ocrModels.contains('chinese')) {
-    if (isBundled) {
-      implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
-    } else {
-      implementation 'com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1'
-    }
-  }
-
-  // Devanagari
-  if (hasAllModels || ocrModels.contains('devanagari')) {
-    if (isBundled) {
-      implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
-    } else {
-      implementation 'com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1'
-    }
-  }
-
-  // Japanese
-  if (hasAllModels || ocrModels.contains('japanese')) {
-    if (isBundled) {
-      implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
-    } else {
-      implementation 'com.google.android.gms:play-services-mlkit-text-recognition-japanese:16.0.1'
-    }
-  }
-
-  // Korean
-  if (hasAllModels || ocrModels.contains('korean')) {
-    if (isBundled) {
-      implementation 'com.google.mlkit:text-recognition-korean:16.0.1'
-    } else {
-      implementation 'com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.1'
+  // Other scripts
+  ['chinese', 'devanagari', 'japanese', 'korean'].each { model ->
+    if (ocrModels.contains(model)) {
+      if (ocrUseBundled) {
+        implementation "com.google.mlkit:text-recognition-${model}:16.0.1"
+      } else {
+        implementation "com.google.android.gms:play-services-mlkit-text-recognition-${model}:16.0.1"
+      }
     }
   }
 }
